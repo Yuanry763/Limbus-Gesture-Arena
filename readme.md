@@ -746,7 +746,27 @@ python main.py
 
 Preview controls: switch between characters A and B with `C` or the on-screen `Switch [C]` button. Each character has one Skill 3 animation. Click an on-screen action button or press `1` Idle, `2` Skill 1, `3` Skill 2, `4` Skill 3, `G` Guard, `E` Evade, or `M` Move. Press `F` or click the on-screen `Flip [F]` button to toggle horizontal mirroring; the facing label and button highlight show the current direction. Press `Esc` to quit. Guard and Move use their static PNGs until another state is selected; Evade uses its static PNG for 0.6 seconds, then returns to Idle.
 
-Run the focused asset-loader checks with `python -m pytest -q`. The camera, hand tracking, gesture recognition, and combat system are intentionally not part of this phase.
+Run the focused asset-loader checks with `python -m pytest -q`. The camera, hand tracking, gesture recognition, and combat system are intentionally not part of Phase 1.
+
+## Phase 2 Implementation Status
+
+The camera hand-tracking demo uses OpenCV to capture and mirror the live camera feed and MediaPipe Hands to detect up to two hands. It draws each detected hand's landmarks and connections, reports Player 1 / Player 2 status and capture FPS, and assigns two hands by horizontal position. A single hand is assigned using a center buffer and keeps its most recent player assignment while it is inside that buffer. Missing hand detections produce an empty result without interrupting the camera loop. Press `Q` or `Esc` to quit.
+
+Install the camera and hand-tracking dependencies with:
+
+```powershell
+python -m pip install -r requirements.txt
+```
+
+Start the live demo with:
+
+```powershell
+python camera_demo.py
+```
+
+If the default camera cannot be opened, select another device index with `python camera_demo.py --camera-index 1`. The existing `python main.py` command continues to launch the Phase 1 animation preview. Run the tests with `python -m pytest -q`.
+
+The camera tracking demo and player assignment tests are implemented. Gesture recognition and combat are still planned for later phases; physical camera availability and live detection performance depend on the machine running the demo.
 
 ### Offline Asset Preprocessing
 
