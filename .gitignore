@@ -1,0 +1,8 @@
+_pycache_/
+.pytest_cache/
+
+.venv/
+
+project_related/
+
+tests/_pycache_/
