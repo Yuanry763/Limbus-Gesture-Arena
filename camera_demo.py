@@ -4,6 +4,12 @@ import argparse
 import time
 from typing import Any
 
+from gesture_recognition import (
+    Gesture,
+    GestureClassifier,
+    GestureController,
+    GestureEventType,
+)
 from hand_tracking import HandObservation, HandTracker, PlayerAssigner
 
 
@@ -71,6 +77,9 @@ def run_camera_demo(camera_index: int = 0) -> None:
     try:
         tracker = HandTracker()
         assigner = PlayerAssigner()
+        classifier = GestureClassifier()
+        gesture_controller = GestureController()
+        action_notices: dict[int, tuple[str, float]] = {}
         previous_frame_time = time.perf_counter()
         consecutive_read_failures = 0
 
@@ -93,19 +102,66 @@ def run_camera_demo(camera_index: int = 0) -> None:
                 _draw_hand(cv2, frame, hand, player_id)
 
             now = time.perf_counter()
+            gesture_time = time.monotonic()
+            finger_extensions = {
+                player_id: classifier.finger_extensions(hand.landmarks)
+                for player_id, hand in assignments.items()
+            }
+            observed_gestures = {
+                player_id: classifier.classify_extensions(extensions)
+                for player_id, extensions in finger_extensions.items()
+            }
+            for player_id in (1, 2):
+                events = gesture_controller.update(
+                    player_id,
+                    observed_gestures.get(player_id),
+                    now=gesture_time,
+                )
+                for event in events:
+                    if (
+                        event.event_type is GestureEventType.PRESSED
+                        and event.gesture is not Gesture.GUARD
+                    ):
+                        notice = "Triggered" if event.action_triggered else "On cooldown"
+                        action_notices[player_id] = (notice, gesture_time + 1.0)
+
             elapsed = now - previous_frame_time
             previous_frame_time = now
             fps = 1.0 / elapsed if elapsed > 0 else 0.0
-            for player_id, y in ((1, 32), (2, 62)):
-                status = "Hand detected" if player_id in assignments else "No hand"
+            for player_id, y in ((1, 30), (2, 82)):
+                gesture = gesture_controller.current_gesture(player_id)
+                if gesture is None:
+                    status = "Recognizing..." if player_id in assignments else "No hand"
+                elif gesture is Gesture.GUARD:
+                    status = "Guard (active)"
+                else:
+                    status = gesture.value
+                notice = action_notices.get(player_id)
+                if notice is not None and gesture_time < notice[1]:
+                    status = f"{status} [{notice[0]}]"
                 cv2.putText(
                     frame,
                     f"Player {player_id}: {status}",
                     (12, y),
                     cv2.FONT_HERSHEY_SIMPLEX,
-                    0.7,
+                    0.62,
                     (255, 255, 255),
                     2,
+                )
+                extensions = finger_extensions.get(player_id)
+                if extensions is not None:
+                    flags = "".join("1" if value else "0" for value in extensions)
+                    finger_status = f"T I M R P: {flags}"
+                else:
+                    finger_status = "T I M R P: unavailable"
+                cv2.putText(
+                    frame,
+                    finger_status,
+                    (12, y + 22),
+                    cv2.FONT_HERSHEY_SIMPLEX,
+                    0.45,
+                    (185, 195, 205),
+                    1,
                 )
             cv2.putText(
                 frame,

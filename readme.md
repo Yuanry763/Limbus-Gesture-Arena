@@ -768,6 +768,14 @@ If the default camera cannot be opened, select another device index with `python
 
 The camera tracking demo and player assignment tests are implemented. Gesture recognition and combat are still planned for later phases; physical camera availability and live detection performance depend on the machine running the demo.
 
+## Phase 3 Implementation Status
+
+`gesture_recognition.py` classifies the five required gestures from 21 hand landmarks using joint angles and fingertip straightness ratios, so finger-extension checks do not depend on the hand pointing upward and a straight PIP joint with a curled fingertip is not counted as extended. The thumb also needs to extend away from the index-finger base; this lets a closed fist with its thumb laid across the palm register as Evade without confusing it with a thumbs-up. Unsupported or incomplete landmark shapes are treated as neutral. Recognition is stabilized over four consecutive frames, while gesture release (including a temporarily missing hand) is confirmed over three frames. Each player has independent stable state and action cooldowns. Skill and Evade actions emit a single trigger on gesture entry; holding the gesture does not repeat it. Guard stays active while the stabilized open-palm gesture remains held.
+
+The camera demo displays each player's stabilized gesture, Guard-active state, whether a skill/Evade entry triggered or was blocked by its cooldown, and a raw `T I M R P` finger-extension diagnostic (`1` means extended). Default cooldowns are one second for each skill and 0.75 seconds for Evade; `GestureController` allows these values and frame thresholds to be configured. Run the existing two-player demo with `python camera_demo.py`; the camera and dependency setup from Phase 2 remain unchanged. Run all checks with `python -m pytest -q`.
+
+The classifier, per-player stabilization, release handling, and debounced action events are implemented and covered by tests. Gesture recognition has been validated with synthetic landmark poses; recognition accuracy and transition stability still need to be evaluated with real hands and the target camera. Character animations and combat effects remain for later phases.
+
 ### Offline Asset Preprocessing
 
 To create normalized copies of all character PNG and GIF files without changing the source assets:
