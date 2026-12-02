@@ -6,6 +6,7 @@ import math
 import pygame
 from PIL import Image
 
+from character import Character
 from asset_loader import (
     AnimationFrame,
     load_character_a_clips,
@@ -50,7 +51,6 @@ STATE_LABELS = {
     "move": "Move",
 }
 BUTTON_STATES = ("idle", "skill1", "skill2", "skill3", "guard", "evade", "move")
-ONE_SHOT_STATES = {"skill1", "skill2", "skill3", "evade"}
 
 
 @dataclass(frozen=True)
@@ -192,10 +192,8 @@ class AnimationPreview:
         self.character = "A"
         self.renderer = self._load_character(self.character)
         self.clips = self.renderer.clips
+        self.actor = Character(self.clips)
         self.control_buttons = self._create_control_buttons()
-        self.state = "idle"
-        self.frame_index = 0
-        self.frame_elapsed_ms = 0
         self.flipped = False
         self.running = True
         self._update_title()
@@ -233,18 +231,12 @@ class AnimationPreview:
         self.character = "B" if self.character == "A" else "A"
         self.renderer = self._load_character(self.character)
         self.clips = self.renderer.clips
-        self.state = "idle"
-        self.frame_index = 0
-        self.frame_elapsed_ms = 0
+        self.actor = Character(self.clips)
         self.control_buttons = self._create_control_buttons()
         self._update_title()
 
     def _set_state(self, state: str) -> None:
-        if state == self.state and state in ONE_SHOT_STATES:
-            return
-        self.state = state
-        self.frame_index = 0
-        self.frame_elapsed_ms = 0
+        self.actor.set_state(state)
 
     def _handle_event(self, event: pygame.event.Event) -> None:
         if event.type == pygame.QUIT:
@@ -272,33 +264,13 @@ class AnimationPreview:
                         break
 
     def _advance_animation(self, elapsed_ms: int) -> None:
-        clip = self.clips[self.state]
-        if len(clip.frames) == 1:
-            if self.state == "evade":
-                self.frame_elapsed_ms += elapsed_ms
-                if self.frame_elapsed_ms >= 600:
-                    self._set_state("idle")
-            return
-
-        self.frame_elapsed_ms += elapsed_ms
-        while self.frame_elapsed_ms >= clip.durations_ms[self.frame_index]:
-            self.frame_elapsed_ms -= clip.durations_ms[self.frame_index]
-            if self.frame_index + 1 < len(clip.frames):
-                self.frame_index += 1
-            elif self.state == "idle":
-                self.frame_index = 0
-            elif self.state in ONE_SHOT_STATES:
-                self._set_state("idle")
-                return
-            else:
-                self.frame_elapsed_ms = 0
-                return
+        self.actor.advance(elapsed_ms)
 
     def _draw_text(self, text: str, position: tuple[int, int], font: pygame.font.Font) -> None:
         self.screen.blit(font.render(text, True, (225, 229, 232)), position)
 
     def _display_sprite(self) -> pygame.Surface:
-        sprite = self.clips[self.state].frames[self.frame_index]
+        sprite = self.actor.current_frame
         if self.flipped:
             return pygame.transform.flip(sprite, True, False)
         return sprite
@@ -363,6 +335,18 @@ class AnimationPreview:
             self._advance_animation(elapsed_ms)
             self._draw()
         pygame.quit()
+
+    @property
+    def state(self) -> str:
+        return self.actor.state
+
+    @property
+    def frame_index(self) -> int:
+        return self.actor.frame_index
+
+    @property
+    def frame_elapsed_ms(self) -> int:
+        return self.actor.frame_elapsed_ms
 
 
 def main() -> None:

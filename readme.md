@@ -776,6 +776,20 @@ The camera demo displays each player's stabilized gesture, Guard-active state, w
 
 The classifier, per-player stabilization, release handling, and debounced action events are implemented and covered by tests. Gesture recognition has been validated with synthetic landmark poses; recognition accuracy and transition stability still need to be evaluated with real hands and the target camera. Character animations and combat effects remain for later phases.
 
+## Phase 4 Implementation Status
+
+The reusable `Character` controller in `character.py` owns animation state, advances GIF frames using their stored frame durations, returns completed skills to Idle, keeps Guard active until a stabilized Guard release, and displays the Evade sprite for 0.6 seconds. Skills and Evade are triggered only by accepted gesture-entry events. A one-shot animation is not restarted or interrupted by another skill; Guard input received during a one-shot is remembered and becomes active when that animation finishes.
+
+Run the two-character gesture demo with:
+
+```powershell
+python character_demo.py
+```
+
+Player 1's left-side hand controls Character A, and Player 2's right-side hand controls Character B. The camera feed and landmark overlays appear in a separate window, while the Pygame window displays both characters and their independent animation and gesture states. Character B faces left. When two or more hands are detected, a non-blocking warning is shown and the demo continues; only the leftmost and rightmost hands are assigned when extra hands are present. Use `Q` or `Esc` to quit. For animation checks without a camera, `python main.py` still opens the asset preview; its number, `G`, `E`, and `M` keys are debug controls, not a replacement for gesture input.
+
+Debug input is available independently: Player 1 uses `1` Idle, `2`-`4` Skills, `G` Guard, `E` Evade, and `M` Move; Player 2 uses numpad `1` Idle, numpad `2`-`4` Skills, numpad `5` Guard, numpad `6` Evade, and numpad `7` Move. Gesture recognition for both players is stabilized and cooldown-controlled independently. Both players' animation routing and independent debug controls are covered by tests. Combat effects remain part of a later phase.
+
 ### Offline Asset Preprocessing
 
 To create normalized copies of all character PNG and GIF files without changing the source assets:
