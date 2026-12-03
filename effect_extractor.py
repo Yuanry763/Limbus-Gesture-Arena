@@ -188,6 +188,7 @@ def extract_effect_layer(
     source_box: tuple[int, int, int, int],
     difference_threshold: int = 28,
     saturation_threshold: int = 45,
+    minimum_effect_value: int | None = None,
 ) -> Image.Image:
     """Make a transparent effect candidate from changes against a pre-action frame."""
     if frame_bgr.shape != baseline_bgr.shape:
@@ -196,6 +197,8 @@ def extract_effect_layer(
         raise ValueError("Difference threshold must be between 0 and 255.")
     if not 0 <= saturation_threshold <= 255:
         raise ValueError("Saturation threshold must be between 0 and 255.")
+    if minimum_effect_value is not None and not 0 <= minimum_effect_value <= 255:
+        raise ValueError("Minimum effect value must be between 0 and 255.")
 
     x, y, width, height = _parse_box(
         source_box,
@@ -207,7 +210,12 @@ def extract_effect_layer(
     hsv = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2HSV)
     saturation = hsv[:, :, 1]
     value = hsv[:, :, 2]
-    effect_color_mask = (saturation >= saturation_threshold) | (value >= 205)
+    if minimum_effect_value is None:
+        effect_color_mask = (saturation >= saturation_threshold) | (value >= 205)
+    else:
+        effect_color_mask = (saturation >= saturation_threshold) & (
+            value >= minimum_effect_value
+        )
     alpha = (change_mask & effect_color_mask).astype(np.uint8) * 255
     alpha = cv2.GaussianBlur(alpha, (3, 3), 0)
 
@@ -279,6 +287,7 @@ def _sample_video_effects(
     source_box: tuple[int, int, int, int],
     difference_threshold: int,
     saturation_threshold: int,
+    minimum_effect_value: int | None = None,
 ) -> list[tuple[float, Image.Image]]:
     capture = cv2.VideoCapture(str(video_path))
     if not capture.isOpened():
@@ -322,6 +331,7 @@ def _sample_video_effects(
                     source_box,
                     difference_threshold=difference_threshold,
                     saturation_threshold=saturation_threshold,
+                    minimum_effect_value=minimum_effect_value,
                 )
                 samples.append((timestamp, effect))
             frame_index += 1
@@ -504,26 +514,34 @@ def _align_effect_samples(
     base_frames: Sequence[AnimationFrame],
     canvas_size: tuple[int, int],
     timeline_anchors: Sequence[tuple[int, float]],
+    mirror_video_from_gif_ms: int | None = None,
 ) -> tuple[list[tuple[float, Image.Image]], int, int]:
     orb = cv2.ORB_create(nfeatures=1500)
     matcher = cv2.BFMatcher(cv2.NORM_HAMMING)
     estimates: list[np.ndarray | None] = []
     inlier_counts = []
+    alignment_samples = []
 
     for timestamp, layer in samples:
         gif_time_ms = _gif_time_at_video_time(timestamp, timeline_anchors)
         if gif_time_ms is None:
             raise ValueError(f"No GIF timeline anchor covers video time {timestamp:.3f}s.")
+        if (
+            mirror_video_from_gif_ms is not None
+            and gif_time_ms >= mirror_video_from_gif_ms
+        ):
+            layer = layer.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
+        alignment_samples.append((timestamp, layer))
         frame_index = _gif_frame_index_at_time(base_frames, gif_time_ms)
         target = base_frames[frame_index]
         affine, inliers = _affine_from_matches(layer, target, orb, matcher)
         estimates.append(affine)
         inlier_counts.append(inliers)
 
-    transforms = _interpolate_affines(samples, estimates)
+    transforms = _interpolate_affines(alignment_samples, estimates)
     width, height = canvas_size
     aligned_samples = []
-    for (timestamp, layer), affine in zip(samples, transforms):
+    for (timestamp, layer), affine in zip(alignment_samples, transforms):
         warped = cv2.warpAffine(
             np.asarray(layer.convert("RGBA")),
             affine,
@@ -557,6 +575,8 @@ def extract_and_merge(
     gif_end_ms: int | None = None,
     timeline_anchors: Sequence[tuple[int, float]] | None = None,
     effect_gaps_ms: Sequence[tuple[int, int]] = (),
+    mirror_video_from_gif_ms: int | None = None,
+    minimum_effect_value: int | None = None,
 ) -> ExtractionResult:
     if not math.isfinite(start_seconds) or start_seconds < 0:
         raise ValueError("Start time must be finite and non-negative.")
@@ -564,6 +584,8 @@ def extract_and_merge(
         raise ValueError("End time must be finite and greater than start time.")
     if not math.isfinite(tail_pad_seconds) or tail_pad_seconds < 0:
         raise ValueError("Tail padding must be finite and non-negative.")
+    if minimum_effect_value is not None and not 0 <= minimum_effect_value <= 255:
+        raise ValueError("Minimum effect value must be between 0 and 255.")
 
     base_frames = load_gif_frames(gif_path)
     canvas_size = base_frames[0].image.size
@@ -574,6 +596,11 @@ def extract_and_merge(
         raise ValueError(
             "GIF action range must be positive and within the GIF's total duration."
         )
+    if (
+        mirror_video_from_gif_ms is not None
+        and not 0 <= mirror_video_from_gif_ms < action_duration_ms
+    ):
+        raise ValueError("Video mirror start must be within the GIF's duration.")
     video_info = _read_video_info(video_path)
     if end_seconds + tail_pad_seconds > video_info.duration_seconds:
         raise ValueError(
@@ -635,12 +662,14 @@ def extract_and_merge(
         source_box,
         difference_threshold,
         saturation_threshold,
+        minimum_effect_value,
     )
     aligned_samples, alignment_count, minimum_alignment_inliers = _align_effect_samples(
         samples,
         base_frames,
         canvas_size,
         timeline_anchors,
+        mirror_video_from_gif_ms,
     )
     placed_samples = [
         (timestamp, _place_effect(layer, canvas_size, destination_box))
@@ -715,6 +744,7 @@ def extract_and_merge(
         "gif_effect_box": destination_box,
         "difference_threshold": difference_threshold,
         "saturation_threshold": saturation_threshold,
+        "minimum_effect_value": minimum_effect_value,
         "gif_duration_seconds": action_duration_seconds,
         "gif_action_range_ms": {
             "start": gif_start_ms,
@@ -725,6 +755,7 @@ def extract_and_merge(
             for gif_time, video_time in timeline_anchors
         ],
         "effect_gaps_ms": list(effect_gaps_ms),
+        "mirror_video_from_gif_ms": mirror_video_from_gif_ms,
         "spatial_alignment": {
             "registered_frame_count": alignment_count,
             "fallback_frame_count": len(samples) - alignment_count,
@@ -823,6 +854,11 @@ def main() -> None:
         help="saturation cutoff for changed pixels (0-255)",
     )
     parser.add_argument(
+        "--minimum-effect-value",
+        type=int,
+        help="when set, require both saturation and brightness thresholds (0-255)",
+    )
+    parser.add_argument(
         "--gif-start-ms",
         type=int,
         default=0,
@@ -844,6 +880,11 @@ def main() -> None:
         type=_parse_effect_gap_argument,
         action="append",
         help="leave an effect-only gap between start_ms and end_ms; repeat if needed",
+    )
+    parser.add_argument(
+        "--mirror-video-from-gif-ms",
+        type=int,
+        help="mirror extracted video effect frames from this GIF time onward",
     )
     args = parser.parse_args()
 
@@ -874,6 +915,8 @@ def main() -> None:
         gif_end_ms=args.gif_end_ms,
         timeline_anchors=args.timeline_anchor,
         effect_gaps_ms=args.gif_effect_gap_ms or (),
+        mirror_video_from_gif_ms=args.mirror_video_from_gif_ms,
+        minimum_effect_value=args.minimum_effect_value,
     )
     print(f"Effect layer: {result.effect_gif.resolve()}")
     print(f"Merged preview: {result.merged_gif.resolve()}")
