@@ -6,3 +6,7 @@ _pycache_/
 project_related/
 
 tests/_pycache_/
+
+assets/
+effect_extraction/
+preprocessed_assets/

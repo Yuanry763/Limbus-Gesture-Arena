@@ -88,23 +88,23 @@ def find_asset(directory: Path, suffix: str) -> Path:
     return matches[0]
 
 
-def load_character_a_clips(
-    directory: Path | None = None,
-) -> dict[str, tuple[AnimationFrame, ...]]:
-    """Load the preview clips for character A."""
-    if directory is None:
-        directory = PREPROCESSED_ASSET_ROOT / "character_a"
+def _load_character_clips(directory: Path) -> dict[str, tuple[AnimationFrame, ...]]:
+    skill_directory = directory / "skills_effect"
+    use_effect_skills = skill_directory.is_dir()
+    if not use_effect_skills:
+        skill_directory = directory
 
-    gif_suffixes = {
-        "idle": "_Idle_Animation.gif",
-        "skill1": "_Skill_1.gif",
-        "skill2": "_Skill_2.gif",
-        "skill3": "_Skill_3.gif",
-    }
     clips = {
-        name: load_gif_frames(find_asset(directory, suffix))
-        for name, suffix in gif_suffixes.items()
+        "idle": load_gif_frames(find_asset(directory, "_Idle_Animation.gif")),
     }
+    for skill_number in range(1, 4):
+        skill_name = f"skill{skill_number}"
+        suffix = (
+            f"_Skill_{skill_number}_with_video_effect.gif"
+            if use_effect_skills
+            else f"_Skill_{skill_number}.gif"
+        )
+        clips[skill_name] = load_gif_frames(find_asset(skill_directory, suffix))
 
     for name, suffix in (
         ("guard", "_Guard_Sprite.png"),
@@ -115,32 +115,23 @@ def load_character_a_clips(
         clips[name] = (AnimationFrame(image=image, duration_ms=0),)
 
     return clips
+
+
+def load_character_a_clips(
+    directory: Path | None = None,
+) -> dict[str, tuple[AnimationFrame, ...]]:
+    """Load the preview clips for character A, preferring effect skills."""
+    if directory is None:
+        directory = PREPROCESSED_ASSET_ROOT / "character_a"
+
+    return _load_character_clips(directory)
 
 
 def load_character_b_clips(
     directory: Path | None = None,
 ) -> dict[str, tuple[AnimationFrame, ...]]:
-    """Load the preview clips for character B from its processed assets."""
+    """Load the preview clips for character B, preferring effect skills."""
     if directory is None:
         directory = PREPROCESSED_ASSET_ROOT / "character_b"
 
-    gif_suffixes = {
-        "idle": "_Idle_Animation.gif",
-        "skill1": "_Skill_1.gif",
-        "skill2": "_Skill_2.gif",
-        "skill3": "_Skill_3.gif",
-    }
-    clips = {
-        name: load_gif_frames(find_asset(directory, suffix))
-        for name, suffix in gif_suffixes.items()
-    }
-
-    for name, suffix in (
-        ("guard", "_Guard_Sprite.png"),
-        ("evade", "_Evade_Sprite.png"),
-        ("move", "_Moving_Sprite.png"),
-    ):
-        image = load_static_image(find_asset(directory, suffix))
-        clips[name] = (AnimationFrame(image=image, duration_ms=0),)
-
-    return clips
+    return _load_character_clips(directory)
