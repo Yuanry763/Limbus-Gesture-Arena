@@ -94,6 +94,8 @@ def _load_character_clips(directory: Path) -> dict[str, tuple[AnimationFrame, ..
     if not use_effect_skills:
         skill_directory = directory
 
+    # Prefer the composited skill GIFs when present, but keep the original assets
+    # as a fallback so the demos remain usable with an unprocessed asset folder.
     clips = {
         "idle": load_gif_frames(find_asset(directory, "_Idle_Animation.gif")),
     }
@@ -110,6 +112,7 @@ def _load_character_clips(directory: Path) -> dict[str, tuple[AnimationFrame, ..
         ("guard", "_Guard_Sprite.png"),
         ("evade", "_Evade_Sprite.png"),
         ("move", "_Moving_Sprite.png"),
+        ("hurt", "_Hurt_Sprite.png"),
     ):
         image = load_static_image(find_asset(directory, suffix))
         clips[name] = (AnimationFrame(image=image, duration_ms=0),)

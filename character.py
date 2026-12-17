@@ -100,6 +100,7 @@ class Character:
             elif self.state == "idle":
                 self.frame_index = 0
             elif self.state in ONE_SHOT_STATES:
+                # One-shot attacks return to idle, or resume a held Guard pose.
                 next_state = (
                     "guard"
                     if self._guard_held and "guard" in self.clips

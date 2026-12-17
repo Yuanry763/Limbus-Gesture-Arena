@@ -77,6 +77,8 @@ def _person_bounds(frame: Image.Image, character_name: str) -> tuple[int, int, i
     alpha = frame.convert("RGBA").getchannel("A")
     thresholded = alpha.point(lambda value: 255 if value >= 32 else 0)
     kernel_size = BODY_OPENING_KERNELS.get(character_name.lower(), 5)
+    # Morphological opening removes small detached effect pixels when measuring
+    # body height, without changing the original alpha used in the output.
     opened = thresholded.filter(
         ImageFilter.MinFilter(kernel_size)
     ).filter(ImageFilter.MaxFilter(kernel_size))
@@ -107,6 +109,8 @@ def _idle_scale(
     character_name: str,
     target_height: int,
 ) -> float:
+    # Use one idle-body reference per character so skills and defensive sprites
+    # share a stable character scale despite different animation extents.
     reference_path = _idle_reference(paths)
     with Image.open(reference_path) as image:
         image.seek(0)

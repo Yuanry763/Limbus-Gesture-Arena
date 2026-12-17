@@ -205,6 +205,8 @@ def extract_effect_layer(
         (frame_bgr.shape[1], frame_bgr.shape[0]),
         "Video ROI",
     )
+    # Pixel changes isolate motion from the pre-action background; the color gate
+    # then suppresses low-chroma movement while retaining bright effects.
     difference = cv2.absdiff(frame_bgr, baseline_bgr)
     change_mask = np.max(difference, axis=2) >= difference_threshold
     hsv = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2HSV)
@@ -300,6 +302,8 @@ def _sample_video_effects(
         round(float(sample_time) * info.fps)
         for sample_time in np.linspace(baseline_start, start_seconds, num=5)
     }
+    # A short median pre-action window reduces transient noise without requiring
+    # a separately captured clean background plate.
     start_frame_index = math.ceil(start_seconds * info.fps)
     end_frame_index = math.floor((end_seconds + tail_pad_seconds) * info.fps)
 
@@ -356,6 +360,7 @@ def _video_time_at_gif_time(
     gif_time_ms: float,
     anchors: Sequence[tuple[int, float]],
 ) -> float | None:
+    """Map GIF time to video time by piecewise-linear interpolation of anchors."""
     if gif_time_ms < anchors[0][0] or gif_time_ms > anchors[-1][0]:
         return None
     for (left_gif_ms, left_video_sec), (right_gif_ms, right_video_sec) in zip(
@@ -408,6 +413,8 @@ def _affine_from_matches(
     target_rgba = np.asarray(target.image.convert("RGBA"))
     source_gray = cv2.cvtColor(source_rgb, cv2.COLOR_RGB2GRAY)
     target_gray = cv2.cvtColor(target_rgba[:, :, :3], cv2.COLOR_RGB2GRAY)
+    # Restrict target features to visible sprite pixels so transparent canvas
+    # regions do not dominate the video-to-GIF match.
     target_mask = np.where(target_rgba[:, :, 3] > 127, 255, 0).astype(np.uint8)
     source_keypoints, source_descriptors = orb.detectAndCompute(source_gray, None)
     target_keypoints, target_descriptors = orb.detectAndCompute(
@@ -426,6 +433,8 @@ def _affine_from_matches(
     if len(good_matches) < 4:
         return None, 0
 
+    # RANSAC rejects inconsistent feature pairs; weak matches are left for the
+    # temporal interpolation step rather than being used as a bad warp.
     source_points = np.float32(
         [source_keypoints[match.trainIdx].pt for match in good_matches]
     )
@@ -474,6 +483,8 @@ def _interpolate_affines(
         if index in parameters:
             scale, angle, translate_x, translate_y = parameters[index]
         else:
+            # Fast motion and camera cuts can defeat feature matching; interpolate
+            # the neighboring valid transforms to keep the overlay continuous.
             before = max((item for item in valid_indices if item < index), default=None)
             after = min((item for item in valid_indices if item > index), default=None)
             if before is None:

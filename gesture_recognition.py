@@ -46,8 +46,10 @@ DEFAULT_ACTION_COOLDOWNS = {
 }
 
 FINGER_ANGLE_THRESHOLD = 150.0
+INDEX_ANGLE_THRESHOLD = 138.0
 THUMB_ANGLE_THRESHOLD = 145.0
 FINGER_EXTENSION_RATIO = 0.85
+INDEX_EXTENSION_RATIO_THRESHOLD = 0.78
 THUMB_SPREAD_RATIO = 0.4
 
 
@@ -87,7 +89,10 @@ def _digit_is_extended(
     distal: int,
     tip: int,
     angle_threshold: float,
+    extension_ratio_threshold: float = FINGER_EXTENSION_RATIO,
 ) -> bool | None:
+    # Combine the joint angle with tip-to-base straightness; the ratio is less
+    # sensitive than a single image-axis comparison to hand orientation.
     angle = _joint_angle(landmarks[base], landmarks[joint], landmarks[distal])
     if angle is None:
         return None
@@ -101,7 +106,7 @@ def _digit_is_extended(
     extension_ratio = _distance(landmarks[base], landmarks[tip]) / path_length
     return (
         angle >= angle_threshold
-        and extension_ratio >= FINGER_EXTENSION_RATIO
+        and extension_ratio >= extension_ratio_threshold
     )
 
 
@@ -111,7 +116,7 @@ class GestureClassifier:
     def finger_extensions(
         self,
         landmarks: tuple[HandLandmark, ...],
-    ) -> tuple[bool, bool, bool, bool, bool] | None:
+    ) -> tuple[bool | None, bool, bool, bool, bool] | None:
         if len(landmarks) != 21:
             return None
         if any(
@@ -130,22 +135,33 @@ class GestureClassifier:
             angle_threshold=THUMB_ANGLE_THRESHOLD,
         )
         palm_width = _distance(landmarks[5], landmarks[17])
-        if thumb_extended is None or palm_width == 0:
-            return None
-        thumb_spread = _distance(landmarks[4], landmarks[5]) / palm_width
-        thumb_extended = thumb_extended and thumb_spread >= THUMB_SPREAD_RATIO
+        if thumb_extended is not None and palm_width != 0:
+            thumb_spread = _distance(landmarks[4], landmarks[5]) / palm_width
+            thumb_extended = thumb_extended and thumb_spread >= THUMB_SPREAD_RATIO
+        else:
+            thumb_extended = None
 
         finger_joints = ((5, 6, 7), (9, 10, 11), (13, 14, 15), (17, 18, 19))
         fingers_extended = []
-        for base, joint, distal in finger_joints:
+        for finger_index, (base, joint, distal) in enumerate(finger_joints):
             tip = distal + 1
+            is_index_finger = finger_index == 0
             extended = _digit_is_extended(
                 landmarks,
                 base=base,
                 joint=joint,
                 distal=distal,
                 tip=tip,
-                angle_threshold=FINGER_ANGLE_THRESHOLD,
+                angle_threshold=(
+                    INDEX_ANGLE_THRESHOLD
+                    if is_index_finger
+                    else FINGER_ANGLE_THRESHOLD
+                ),
+                extension_ratio_threshold=(
+                    INDEX_EXTENSION_RATIO_THRESHOLD
+                    if is_index_finger
+                    else FINGER_EXTENSION_RATIO
+                ),
             )
             if extended is None:
                 return None
@@ -161,16 +177,20 @@ class GestureClassifier:
 
     def classify_extensions(
         self,
-        extended: tuple[bool, bool, bool, bool, bool] | None,
+        extended: tuple[bool | None, bool, bool, bool, bool] | None,
     ) -> Gesture | None:
         if extended is None:
+            return None
+        # Skill 1 is defined by the index and the three folded fingers; thumb
+        # posture is intentionally don't-care because it varies between users.
+        if extended[1:] == (True, False, False, False):
+            return Gesture.SKILL1
+        if any(value is None for value in extended):
             return None
         if not any(extended):
             return Gesture.EVADE
         if all(extended):
             return Gesture.GUARD
-        if extended == (False, True, False, False, False):
-            return Gesture.SKILL1
         if extended == (False, True, True, False, False):
             return Gesture.SKILL2
         if extended == (False, True, True, True, False):
@@ -230,6 +250,8 @@ class GestureController:
         ):
             return ()
 
+        # Emit a press only after a stable pose, and a release only after neutral
+        # frames, so per-frame landmark noise cannot repeatedly trigger actions.
         previous = state.stable
         state.stable = observed
         events = []

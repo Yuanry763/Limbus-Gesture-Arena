@@ -3,7 +3,8 @@ _pycache_/
 
 .venv/
 
-project_related/
+project_related/*
+!project_related/report.md
 
 tests/_pycache_/
 

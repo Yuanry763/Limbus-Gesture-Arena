@@ -42,6 +42,8 @@ class PlayerAssigner:
             return {}
 
         if len(hands) == 2:
+            # In dual mode, screen-side order is the player identity; handedness
+            # is unreliable for assigning players who may swap hands.
             left_hand, right_hand = sorted(hands, key=lambda hand: hand.wrist_x)
             assignments = {1: left_hand, 2: right_hand}
             self._last_single_player = None
@@ -51,6 +53,8 @@ class PlayerAssigner:
             left_boundary = 0.5 - self.center_buffer
             right_boundary = 0.5 + self.center_buffer
 
+            # Keep the previous assignment inside a center dead zone to avoid
+            # flicker when one tracked wrist moves around the player boundary.
             if wrist_x <= left_boundary:
                 player_id = 1
             elif wrist_x >= right_boundary:
@@ -92,6 +96,7 @@ class HandTracker:
             ) from error
 
         self._cv2: Any = cv2
+        # Video mode reuses MediaPipe's tracker and caps inference at two hands.
         self._hands: Any = mp.solutions.hands.Hands(
             static_image_mode=False,
             max_num_hands=2,
